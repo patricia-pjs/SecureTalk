@@ -1,5 +1,6 @@
 /**
- * SecureTalk - DOM Controller, Ephemeral Timer, Reply, Typing & Read Receipts
+ * SecureTalk - DOM Controller, Timestamps, Encrypted Image Sharing,
+ * Ephemeral Timer, Reply, Typing & Read Receipts
  */
 
 import { SecureMeshEngine } from "./webrtc-e2ee.js";
@@ -19,32 +20,50 @@ const lobbyError = document.getElementById("lobbyError");
 
 const roomModeBadge = document.getElementById("roomModeBadge");
 const sidebarRoomCode = document.getElementById("sidebarRoomCode");
+const copySidebarRoomBtn = document.getElementById("copySidebarRoomBtn");
 const sidebarPin = document.getElementById("sidebarPin");
+const copySidebarPinBtn = document.getElementById("copySidebarPinBtn");
 const pinCountdown = document.getElementById("pinCountdown");
 const sidebarTtlLabel = document.getElementById("sidebarTtlLabel");
+const sessionKeyFingerprint = document.getElementById("sessionKeyFingerprint");
 const peerCount = document.getElementById("peerCount");
 const peerList = document.getElementById("peerList");
 const payloadInspector = document.getElementById("payloadInspector");
 const leaveRoomBtn = document.getElementById("leaveRoomBtn");
 
 const typingIndicator = document.getElementById("typingIndicator");
+const privacyBlurBtn = document.getElementById("privacyBlurBtn");
 const messagesContainer = document.getElementById("messagesContainer");
 const replyPreviewBar = document.getElementById("replyPreviewBar");
 const replyPreviewSender = document.getElementById("replyPreviewSender");
 const replyPreviewText = document.getElementById("replyPreviewText");
 const cancelReplyBtn = document.getElementById("cancelReplyBtn");
+
+const imageFileInput = document.getElementById("imageFileInput");
+const attachImageBtn = document.getElementById("attachImageBtn");
+const imagePreviewBar = document.getElementById("imagePreviewBar");
+const imagePreviewThumb = document.getElementById("imagePreviewThumb");
+const imagePreviewName = document.getElementById("imagePreviewName");
+const imagePreviewSize = document.getElementById("imagePreviewSize");
+const cancelImageBtn = document.getElementById("cancelImageBtn");
+
 const messageForm = document.getElementById("messageForm");
 const messageInput = document.getElementById("messageInput");
+
+const imageLightbox = document.getElementById("imageLightbox");
+const lightboxImage = document.getElementById("lightboxImage");
+const closeLightboxBtn = document.getElementById("closeLightboxBtn");
 
 let selectedMode = "p2p";
 let meshEngine = null;
 let pinTimerInterval = null;
 let activeReplyTarget = null;
+let pendingImagePayload = null;
 let typingDebounceTimer = null;
 let isCurrentlyTyping = false;
 
-const activeTypingPeers = new Map(); // senderId -> { name, timeoutId }
-const messageBubbles = new Map(); // messageId -> { element, readBy: Set<string> }
+const activeTypingPeers = new Map();
+const messageBubbles = new Map();
 
 const clientId =
   "peer-" + Math.random().toString(36).substring(2, 10).toUpperCase();
@@ -79,10 +98,82 @@ function clearLobbyError() {
 }
 
 function formatTtlLabel(seconds) {
-  if (seconds === 30) return "30 Detik (Demo)";
+  if (seconds === 30) return "30 Detik";
   if (seconds === 300) return "5 Menit";
-  if (seconds === 3600) return "1 Jam";
+  if (seconds === 600) return "10 Menit";
   return "Sampai Keluar Room";
+}
+
+function formatCurrentTime(timestampMs = Date.now()) {
+  const date = new Date(timestampMs);
+  const hours = String(date.getHours()).padStart(2, "0");
+  const mins = String(date.getMinutes()).padStart(2, "0");
+  return `${hours}:${mins}`;
+}
+
+function getAvatarMeta(name) {
+  const clean = (name || "?").trim();
+  const words = clean.split(/\s+/);
+  const initials =
+    words.length >= 2
+      ? (words[0][0] + words[1][0]).toUpperCase()
+      : clean.slice(0, 2).toUpperCase();
+
+  const palette = ["#2E86AB", "#8E44AD", "#16A085", "#D35400", "#2980B9", "#C0392B"];
+  let hash = 0;
+  for (let i = 0; i < clean.length; i++) {
+    hash = clean.charCodeAt(i) + ((hash << 5) - hash);
+  }
+  const color = palette[Math.abs(hash) % palette.length];
+  return { initials, color };
+}
+
+async function computeSessionFingerprint(roomCode, pin) {
+  const data = new TextEncoder().encode(`${roomCode}:${pin}`);
+  const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+  const hex = Array.from(new Uint8Array(hashBuffer))
+    .slice(0, 4)
+    .map((b) => b.toString(16).padStart(2, "0").toUpperCase())
+    .join("");
+  return `${hex.slice(0, 4)}-${hex.slice(4, 8)}`;
+}
+
+function compressImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDimension = 720;
+        let { width, height } = img;
+        if (width > maxDimension || height > maxDimension) {
+          if (width > height) {
+            height = Math.round((height * maxDimension) / width);
+            width = maxDimension;
+          } else {
+            width = Math.round((width * maxDimension) / height);
+            height = maxDimension;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.72);
+        const approxKb = Math.round((compressedDataUrl.length * 3) / 4 / 1024);
+        resolve({
+          dataUrl: compressedDataUrl,
+          fileName: file.name,
+          sizeKb: approxKb,
+        });
+      };
+      img.onerror = reject;
+      img.src = event.target.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 }
 
 function startPinCountdown(initialSeconds) {
@@ -121,6 +212,73 @@ copyRoomBtn.addEventListener("click", async () => {
   copyRoomBtn.textContent = "✓";
   setTimeout(() => (copyRoomBtn.textContent = "❐"), 1200);
 });
+
+copySidebarRoomBtn.addEventListener("click", async () => {
+  await navigator.clipboard.writeText(sidebarRoomCode.textContent.trim());
+  copySidebarRoomBtn.textContent = "✓";
+  setTimeout(() => (copySidebarRoomBtn.textContent = "❐"), 1200);
+});
+
+copySidebarPinBtn.addEventListener("click", async () => {
+  await navigator.clipboard.writeText(sidebarPin.textContent.trim());
+  copySidebarPinBtn.textContent = "✓";
+  setTimeout(() => (copySidebarPinBtn.textContent = "❐"), 1200);
+});
+
+// Privacy Blur Toggle
+privacyBlurBtn.addEventListener("click", () => {
+  const isBlurred = messagesContainer.classList.toggle("privacy-blurred");
+  privacyBlurBtn.classList.toggle("active", isBlurred);
+  privacyBlurBtn.textContent = isBlurred ? "🙈 Tersembunyi" : "👁️ Blur";
+});
+
+// Lightbox Modal
+closeLightboxBtn.addEventListener("click", () => {
+  imageLightbox.classList.add("hidden");
+  lightboxImage.src = "";
+});
+
+imageLightbox.addEventListener("click", (e) => {
+  if (e.target === imageLightbox) {
+    imageLightbox.classList.add("hidden");
+    lightboxImage.src = "";
+  }
+});
+
+// Image Attachment Handlers
+attachImageBtn.addEventListener("click", () => {
+  imageFileInput.click();
+});
+
+imageFileInput.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const compressed = await compressImageFile(file);
+    if (compressed.sizeKb > 180) {
+      alert("Ukuran foto setelah kompresi terlalu besar (>180 KB). Pilih foto lain yang lebih ringan.");
+      imageFileInput.value = "";
+      return;
+    }
+    pendingImagePayload = compressed;
+    imagePreviewThumb.src = compressed.dataUrl;
+    imagePreviewName.textContent = compressed.fileName;
+    imagePreviewSize.textContent = `${compressed.sizeKb} KB • Siap dikirim terenkripsi`;
+    imagePreviewBar.classList.remove("hidden");
+    messageInput.focus();
+  } catch {
+    alert("Gagal memproses gambar.");
+  }
+});
+
+function clearPendingImage() {
+  pendingImagePayload = null;
+  imageFileInput.value = "";
+  imagePreviewThumb.src = "";
+  imagePreviewBar.classList.add("hidden");
+}
+
+cancelImageBtn.addEventListener("click", clearPendingImage);
 
 // 6-Digit PIN Box Navigation & Paste
 pinDigits.forEach((box, index) => {
@@ -218,9 +376,27 @@ function renderChatBubble(msg, isOwn) {
   const topRow = document.createElement("div");
   topRow.className = "msg-top";
 
+  const senderWrap = document.createElement("div");
+  senderWrap.className = "msg-sender-wrap";
+
+  const avatar = getAvatarMeta(msg.senderName);
+  const avatarBadge = document.createElement("span");
+  avatarBadge.className = "msg-avatar";
+  avatarBadge.style.backgroundColor = avatar.color;
+  avatarBadge.textContent = avatar.initials;
+
   const senderSpan = document.createElement("span");
   senderSpan.className = "msg-sender";
   senderSpan.textContent = isOwn ? `${msg.senderName} (Anda)` : msg.senderName;
+
+  senderWrap.appendChild(avatarBadge);
+  senderWrap.appendChild(senderSpan);
+
+  const replyPreviewSnippet = msg.imageData
+    ? msg.text
+      ? `📷 ${msg.text}`
+      : "📷 Foto terenkripsi"
+    : msg.text;
 
   const replyBtn = document.createElement("button");
   replyBtn.type = "button";
@@ -230,11 +406,11 @@ function renderChatBubble(msg, isOwn) {
     setReplyTarget({
       messageId: msg.messageId,
       senderName: msg.senderName,
-      text: msg.text,
+      text: replyPreviewSnippet,
     })
   );
 
-  topRow.appendChild(senderSpan);
+  topRow.appendChild(senderWrap);
   topRow.appendChild(replyBtn);
   bubble.appendChild(topRow);
 
@@ -250,13 +426,36 @@ function renderChatBubble(msg, isOwn) {
     bubble.appendChild(quoteBox);
   }
 
-  const bodyP = document.createElement("p");
-  bodyP.className = "msg-text";
-  bodyP.textContent = msg.text;
-  bubble.appendChild(bodyP);
+  if (msg.imageData) {
+    const imgEl = document.createElement("img");
+    imgEl.src = msg.imageData;
+    imgEl.alt = "Foto terenkripsi E2EE";
+    imgEl.className = "msg-image-attachment";
+    imgEl.addEventListener("click", () => {
+      lightboxImage.src = msg.imageData;
+      imageLightbox.classList.remove("hidden");
+    });
+    bubble.appendChild(imgEl);
+  }
+
+  if (msg.text) {
+    const bodyP = document.createElement("p");
+    bodyP.className = "msg-text";
+    bodyP.textContent = msg.text;
+    bubble.appendChild(bodyP);
+  }
 
   const metaDiv = document.createElement("div");
   metaDiv.className = "msg-meta";
+
+  const timeSpan = document.createElement("span");
+  timeSpan.className = "msg-timestamp";
+  timeSpan.textContent = formatCurrentTime(msg.sentAt || Date.now());
+  metaDiv.appendChild(timeSpan);
+
+  const dotSep = document.createElement("span");
+  dotSep.textContent = "•";
+  metaDiv.appendChild(dotSep);
 
   const ttlSpan = document.createElement("span");
   const ttlSec = Number(msg.ttlSeconds || 0);
@@ -326,7 +525,6 @@ joinForm.addEventListener("submit", async (e) => {
     let finalMode = selectedMode;
 
     if (!enteredPin) {
-      // Buat room baru
       const res = await fetch("/api/rooms/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -345,7 +543,6 @@ joinForm.addEventListener("submit", async (e) => {
       remainingSeconds = data.remaining_seconds;
       finalMode = data.mode;
     } else {
-      // Gabung ke room yang sudah ada
       if (enteredPin.length !== 6) {
         showLobbyError("PIN Dinamis harus 6 digit angka.");
         return;
@@ -364,7 +561,6 @@ joinForm.addEventListener("submit", async (e) => {
       finalMode = data.mode;
     }
 
-    // Switch ke Chat View
     lobbyView.classList.add("hidden");
     chatView.classList.remove("hidden");
 
@@ -373,6 +569,10 @@ joinForm.addEventListener("submit", async (e) => {
     roomModeBadge.textContent =
       finalMode === "p2p" ? "P2P 1-on-1" : "Group Mesh (Max 8)";
     sidebarTtlLabel.textContent = formatTtlLabel(selectedTtl);
+    sessionKeyFingerprint.textContent = await computeSessionFingerprint(
+      roomCode,
+      activePin
+    );
     startPinCountdown(remainingSeconds);
 
     meshEngine = new SecureMeshEngine({
@@ -385,7 +585,17 @@ joinForm.addEventListener("submit", async (e) => {
         peerList.innerHTML = "";
         peers.forEach((p) => {
           const li = document.createElement("li");
-          li.textContent = `${p.deviceName} • ${p.state}`;
+          const avatar = getAvatarMeta(p.deviceName);
+          const badge = document.createElement("span");
+          badge.className = "peer-avatar";
+          badge.style.backgroundColor = avatar.color;
+          badge.textContent = avatar.initials;
+
+          const label = document.createElement("span");
+          label.textContent = `${p.deviceName} • ${p.state}`;
+
+          li.appendChild(badge);
+          li.appendChild(label);
           peerList.appendChild(li);
         });
       },
@@ -403,7 +613,7 @@ joinForm.addEventListener("submit", async (e) => {
 
     await meshEngine.connect();
     appendSystemMessage(
-      `Terhubung ke room ${roomCode} (Auto-Delete: ${formatTtlLabel(selectedTtl)}).`
+      `Terhubung ke room ${roomCode} • ${formatCurrentTime()} (Auto-Delete: ${formatTtlLabel(selectedTtl)})`
     );
   } catch (err) {
     showLobbyError("Terjadi kesalahan jaringan saat menghubungkan ke server.");
@@ -428,27 +638,38 @@ messageInput.addEventListener("input", () => {
   }, 1500);
 });
 
-// Send Chat Message
+// Send Chat Message (Text and/or Encrypted Image)
 messageForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = messageInput.value.trim();
-  if (!text || !meshEngine) return;
+  if ((!text && !pendingImagePayload) || !meshEngine) return;
 
   const messageId =
     "msg-" + Date.now() + "-" + Math.random().toString(36).substring(2, 6);
   const ttlSeconds = Number(ttlSelect.value);
+  const sentAt = Date.now();
 
   const sentPayload = await meshEngine.sendChatMessage({
     messageId,
     text,
+    imageData: pendingImagePayload ? pendingImagePayload.dataUrl : null,
+    sentAt,
     ttlSeconds,
     replyTo: activeReplyTarget,
   });
 
-  renderChatBubble(sentPayload, true);
+  renderChatBubble(
+    {
+      ...sentPayload,
+      imageData: pendingImagePayload ? pendingImagePayload.dataUrl : null,
+      sentAt,
+    },
+    true
+  );
 
   messageInput.value = "";
   clearReplyTarget();
+  clearPendingImage();
   if (isCurrentlyTyping) {
     isCurrentlyTyping = false;
     clearTimeout(typingDebounceTimer);
@@ -464,6 +685,7 @@ leaveRoomBtn.addEventListener("click", () => {
   messageBubbles.clear();
   activeTypingPeers.clear();
   clearReplyTarget();
+  clearPendingImage();
   chatView.classList.add("hidden");
   lobbyView.classList.remove("hidden");
 });
