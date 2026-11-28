@@ -273,16 +273,25 @@ export class SecureMeshEngine {
     }
   }
 
-  async sendChatMessage({ messageId, text, ttlSeconds, replyTo = null }) {
+  async sendChatMessage({
+    messageId,
+    text,
+    imageData = null,
+    sentAt = Date.now(),
+    ttlSeconds,
+    replyTo = null,
+  }) {
     const payload = {
       kind: "chat",
       messageId,
       senderId: this.clientId,
       senderName: this.deviceName,
       text,
+      imageData,
+      sentAt,
       ttlSeconds,
       replyTo,
-      timestamp: Date.now(),
+      timestamp: sentAt,
     };
     await this._broadcastEncrypted(payload);
     return payload;
