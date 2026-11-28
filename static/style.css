@@ -81,10 +81,14 @@ body {
   margin-top: 4px;
 }
 
-.lobby-title {
+.lobby-title,
+.session-title {
   text-align: center;
-  font-size: 1.25rem;
-  margin-bottom: 20px;
+  font-size: 1.22rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-cream);
+  margin: 12px 0 20px;
 }
 
 .form-group {
@@ -144,6 +148,10 @@ input[type="text"]:focus,
 }
 
 .mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   padding: 10px;
   border: none;
   border-radius: 8px;
@@ -700,18 +708,27 @@ input[type="text"]:focus,
   border-color: var(--accent-blue);
 }
 
-.send-btn {
-  padding: 0 22px;
+.send-btn,
+.send-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 44px;
+  padding: 0;
   background: var(--accent-blue);
   color: #FFFFFF;
   border: none;
   border-radius: 10px;
-  font-weight: 600;
   cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, transform 0.15s ease;
 }
 
-.send-btn:hover {
+.send-btn:hover,
+.send-icon-btn:hover {
   background: var(--accent-blue-hover);
+  transform: translateY(-1px);
 }
 
 /* LIGHTBOX */

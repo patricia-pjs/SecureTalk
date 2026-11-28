@@ -24,7 +24,7 @@
         <p class="subtitle">Decentralized &amp; Encrypted</p>
       </div>
 
-      <h2 class="lobby-title">Lobby</h2>
+      <h2 class="session-title">Establish Secure Session</h2>
 
       <form id="joinForm" autocomplete="off">
         <div class="form-group">
@@ -35,11 +35,22 @@
         <div class="form-group">
           <label>Mode</label>
           <div class="mode-toggle">
-            <button type="button" id="modeP2PBtn" class="mode-btn active" data-mode="p2p">
-              ⇄ P2P 1-on-1
+            <button type="button" class="mode-btn active" data-mode="p2p">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/>
+                  <path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>
+              </svg>
+              <span>P2P 1-on-1</span>
             </button>
-            <button type="button" id="modeGroupBtn" class="mode-btn" data-mode="group">
-              👥 Group Mesh (Max 8)
+
+            <button type="button" class="mode-btn" data-mode="mesh">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
+                  <circle cx="9" cy="7" r="4"/>
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+              </svg>
+              <span>Group Mesh (Max 8)</span>
             </button>
           </div>
         </div>
@@ -193,7 +204,11 @@
           </svg>
         </button>
         <input type="text" id="messageInput" placeholder="Ketik pesan terenkripsi end-to-end..." />
-        <button type="submit" id="sendBtn" class="send-btn">Kirim</button>
+        <button type="submit" id="sendBtn" class="send-icon-btn" title="Kirim Pesan Terenkripsi" aria-label="Kirim">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/>
+            </svg>
+        </button>
       </form>
     </div>
   </section>
