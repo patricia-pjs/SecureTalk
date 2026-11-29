@@ -108,48 +108,79 @@ export class SecureMeshEngine {
     return JSON.parse(new TextDecoder().decode(decryptedBuf));
   }
 
-  async connect() {
-    await this.initCryptoKey();
+  connect() {
+    return new Promise(async (resolve, reject) => {
+      try {
+        await this.initCryptoKey();
 
-    const proto = window.location.protocol === "https:" ? "wss" : "ws";
-    const wsUrl = `${proto}://${window.location.host}/ws/${encodeURIComponent(
-      this.roomCode
-    )}?client_id=${encodeURIComponent(
-      this.clientId
-    )}&device_name=${encodeURIComponent(
-      this.deviceName
-    )}&pin=${encodeURIComponent(this.pin)}`;
+        const proto = window.location.protocol === "https:" ? "wss" : "ws";
+        const wsUrl = `${proto}://${window.location.host}/ws/${encodeURIComponent(
+          this.roomCode
+        )}?client_id=${encodeURIComponent(
+          this.clientId
+        )}&device_name=${encodeURIComponent(
+          this.deviceName
+        )}&pin=${encodeURIComponent(this.pin)}`;
 
-    this.ws = new WebSocket(wsUrl);
+        let opened = false;
+        this.ws = new WebSocket(wsUrl);
 
-    this.ws.onmessage = async (event) => {
-      const msg = JSON.parse(event.data);
+        this.ws.onopen = () => {
+          opened = true;
+          resolve();
+        };
 
-      if (msg.type === "peers_snapshot") {
-        for (const p of msg.peers) {
-          if (p.client_id !== this.clientId) {
-            await this.createPeerConnection(p.client_id, p.device_name, true);
+        this.ws.onerror = () => {
+          if (!opened) {
+            reject(
+              new Error(
+                "Akses ditolak server (403): Room P2P 1-on-1 sudah penuh (maksimal 2 perangkat)."
+              )
+            );
           }
-        }
-        this._emitPeers();
-      } else if (msg.type === "peer_joined") {
-        if (msg.client_id !== this.clientId) {
-          this.onSystemNotice?.(`${msg.device_name} bergabung ke mesh.`);
-          await this.createPeerConnection(msg.client_id, msg.device_name, false);
-          this._emitPeers();
-        }
-      } else if (msg.type === "peer_left") {
-        this.removePeer(msg.client_id);
-      } else if (msg.type === "signal") {
-        await this.handleSignalingData(msg);
-      }
-    };
+        };
 
-    this.ws.onclose = (ev) => {
-      if (ev.code === 4403 || ev.code === 4001) {
-        this.onSystemNotice?.(`Koneksi signaling ditolak: ${ev.reason}`);
+        this.ws.onmessage = async (event) => {
+          const msg = JSON.parse(event.data);
+
+          if (msg.type === "peers_snapshot") {
+            for (const p of msg.peers) {
+              if (p.client_id !== this.clientId) {
+                await this.createPeerConnection(p.client_id, p.device_name, true);
+              }
+            }
+            this._emitPeers();
+          } else if (msg.type === "peer_joined") {
+            if (msg.client_id !== this.clientId) {
+              this.onSystemNotice?.(`${msg.device_name} bergabung ke mesh.`);
+              await this.createPeerConnection(msg.client_id, msg.device_name, false);
+              this._emitPeers();
+            }
+          } else if (msg.type === "peer_left") {
+            this.removePeer(msg.client_id);
+          } else if (msg.type === "signal") {
+            await this.handleSignalingData(msg);
+          }
+        };
+
+        this.ws.onclose = (ev) => {
+          if (!opened) {
+            reject(
+              new Error(
+                ev.reason ||
+                  "Akses ditolak server (403): Room P2P 1-on-1 sudah penuh (maksimal 2 perangkat)."
+              )
+            );
+            return;
+          }
+          if (ev.code === 4403 || ev.code === 4001) {
+            this.onSystemNotice?.(`Koneksi signaling ditolak: ${ev.reason}`);
+          }
+        };
+      } catch (err) {
+        reject(err);
       }
-    };
+    });
   }
 
   async createPeerConnection(peerId, peerName, isInitiator) {

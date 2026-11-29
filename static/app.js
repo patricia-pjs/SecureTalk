@@ -561,20 +561,6 @@ joinForm.addEventListener("submit", async (e) => {
       finalMode = data.mode;
     }
 
-    lobbyView.classList.add("hidden");
-    chatView.classList.remove("hidden");
-
-    sidebarRoomCode.textContent = roomCode;
-    sidebarPin.textContent = activePin;
-    roomModeBadge.textContent =
-      finalMode === "p2p" ? "P2P 1-on-1" : "Group Mesh (Max 8)";
-    sidebarTtlLabel.textContent = formatTtlLabel(selectedTtl);
-    sessionKeyFingerprint.textContent = await computeSessionFingerprint(
-      roomCode,
-      activePin
-    );
-    startPinCountdown(remainingSeconds);
-
     meshEngine = new SecureMeshEngine({
       roomCode,
       pin: activePin,
@@ -612,11 +598,30 @@ joinForm.addEventListener("submit", async (e) => {
     });
 
     await meshEngine.connect();
+
+    lobbyView.classList.add("hidden");
+    chatView.classList.remove("hidden");
+
+    sidebarRoomCode.textContent = roomCode;
+    sidebarPin.textContent = activePin;
+    roomModeBadge.textContent =
+      finalMode === "p2p" ? "P2P 1-on-1" : "Group Mesh (Max 8)";
+    sidebarTtlLabel.textContent = formatTtlLabel(selectedTtl);
+    sessionKeyFingerprint.textContent = await computeSessionFingerprint(
+      roomCode,
+      activePin
+    );
+    startPinCountdown(remainingSeconds);
+
     appendSystemMessage(
       `Terhubung ke room ${roomCode} • ${formatCurrentTime()} (Auto-Delete: ${formatTtlLabel(selectedTtl)})`
     );
   } catch (err) {
-    showLobbyError("Terjadi kesalahan jaringan saat menghubungkan ke server.");
+    meshEngine?.disconnectAll();
+    meshEngine = null;
+    showLobbyError(
+      err?.message || "Akses ditolak (403): Room P2P 1-on-1 sudah penuh atau kapasitas maksimal tercapai."
+    );
   }
 });
 
